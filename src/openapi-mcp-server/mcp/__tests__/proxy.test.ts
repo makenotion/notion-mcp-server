@@ -175,6 +175,118 @@ describe('MCPProxy', () => {
         ]
       })
     })
+
+    describe('regression: operationId truncation and unique lookup resolution', () => {
+      it('should produce unique <= 64 char names and resolve in CallTool for two operations with operationId length 61-64 sharing a 60-char prefix', async () => {
+        const prefix = 'a'.repeat(60)
+        const opId1 = `${prefix}1` // length 61
+        const opId2 = `${prefix}2` // length 61
+
+        const spec: OpenAPIV3.Document = {
+          openapi: '3.0.0',
+          servers: [{ url: 'http://localhost:3000' }],
+          info: { title: 'Test API', version: '1.0.0' },
+          paths: {
+            '/op1': {
+              get: {
+                operationId: opId1,
+                responses: { '200': { description: 'Success 1' } },
+              },
+            },
+            '/op2': {
+              get: {
+                operationId: opId2,
+                responses: { '200': { description: 'Success 2' } },
+              },
+            },
+          },
+        }
+
+        const regressionProxy = new MCPProxy('test-proxy', spec)
+        const server = (regressionProxy as any).server
+        const listToolsHandler = server.setRequestHandler.mock.calls[0].filter((x: unknown) => typeof x === 'function')[0]
+        const listResult = await listToolsHandler()
+
+        expect(listResult.tools).toHaveLength(2)
+        const [tool1, tool2] = listResult.tools
+
+        // Names must be <= 64 chars
+        expect(tool1.name.length).toBeLessThanOrEqual(64)
+        expect(tool2.name.length).toBeLessThanOrEqual(64)
+
+        // Names must not collide
+        expect(tool1.name).not.toBe(tool2.name)
+
+        // Mock HttpClient response for callTool
+        const mockResponse = {
+          data: { status: 'ok' },
+          status: 200,
+          headers: new Headers({ 'content-type': 'application/json' }),
+        }
+        ;(HttpClient.prototype.executeOperation as ReturnType<typeof vi.fn>).mockResolvedValue(mockResponse)
+
+        const callToolHandler = server.setRequestHandler.mock.calls[1].filter((x: unknown) => typeof x === 'function')[0]
+
+        // Both tools must resolve cleanly in callTool
+        const res1 = await callToolHandler({
+          params: { name: tool1.name, arguments: {} },
+        })
+        expect(res1.content[0].text).toBe(JSON.stringify({ status: 'ok' }))
+
+        const res2 = await callToolHandler({
+          params: { name: tool2.name, arguments: {} },
+        })
+        expect(res2.content[0].text).toBe(JSON.stringify({ status: 'ok' }))
+      })
+
+      it('should produce <= 64 char name including API- prefix and match openApiLookup for operation with operationId length > 64', async () => {
+        const longOpId = 'b'.repeat(70) // length 70
+
+        const spec: OpenAPIV3.Document = {
+          openapi: '3.0.0',
+          servers: [{ url: 'http://localhost:3000' }],
+          info: { title: 'Test API', version: '1.0.0' },
+          paths: {
+            '/long': {
+              get: {
+                operationId: longOpId,
+                responses: { '200': { description: 'Success Long' } },
+              },
+            },
+          },
+        }
+
+        const regressionProxy = new MCPProxy('test-proxy', spec)
+        const server = (regressionProxy as any).server
+        const listToolsHandler = server.setRequestHandler.mock.calls[0].filter((x: unknown) => typeof x === 'function')[0]
+        const listResult = await listToolsHandler()
+
+        expect(listResult.tools).toHaveLength(1)
+        const tool = listResult.tools[0]
+
+        expect(tool.name.length).toBeLessThanOrEqual(64)
+        expect(tool.name.startsWith('API-')).toBe(true)
+
+        // Exact match in openApiLookup
+        const openApiLookup = (regressionProxy as any).openApiLookup
+        expect(openApiLookup[tool.name]).toBeDefined()
+        expect(openApiLookup[tool.name].operationId).toBe(longOpId)
+
+        // CallTool must succeed
+        const mockResponse = {
+          data: { status: 'ok-long' },
+          status: 200,
+          headers: new Headers({ 'content-type': 'application/json' }),
+        }
+        ;(HttpClient.prototype.executeOperation as ReturnType<typeof vi.fn>).mockResolvedValue(mockResponse)
+
+        const callToolHandler = server.setRequestHandler.mock.calls[1].filter((x: unknown) => typeof x === 'function')[0]
+        const res = await callToolHandler({
+          params: { name: tool.name, arguments: {} },
+        })
+        expect(res.content[0].text).toBe(JSON.stringify({ status: 'ok-long' }))
+      })
+    })
   })
 
   describe('getContentType', () => {

@@ -11,6 +11,7 @@ type NewToolMethod = {
 export class OpenAPIToMCPConverter {
   private schemaCache: Record<string, IJsonSchema> = {}
   private nameCounter: number = 0
+  private allocatedNames: Set<string> = new Set()
 
   constructor(private openApiSpec: OpenAPIV3.Document | OpenAPIV3_1.Document) {}
 
@@ -164,6 +165,8 @@ export class OpenAPIToMCPConverter {
     openApiLookup: Record<string, OpenAPIV3.OperationObject & { method: string; path: string }>
     zip: Record<string, { openApi: OpenAPIV3.OperationObject & { method: string; path: string }; mcp: NewToolMethod }>
   } {
+    this.allocatedNames.clear()
+    this.nameCounter = 0
     const apiName = 'API'
 
     const openApiLookup: Record<string, OpenAPIV3.OperationObject & { method: string; path: string }> = {}
@@ -435,13 +438,21 @@ export class OpenAPIToMCPConverter {
   }
 
   private ensureUniqueName(name: string): string {
-    if (name.length <= 64) {
+    const maxMethodLength = 64 - 4 // Reserve 4 chars for "API-" prefix
+    if (name.length <= maxMethodLength && !this.allocatedNames.has(name)) {
+      this.allocatedNames.add(name)
       return name
     }
 
-    const truncatedName = name.slice(0, 64 - 5) // Reserve space for suffix
-    const uniqueSuffix = this.generateUniqueSuffix()
-    return `${truncatedName}-${uniqueSuffix}`
+    const truncatedName = name.slice(0, maxMethodLength - 5) // Reserve space for "-0001" suffix
+    let candidate: string
+    do {
+      const uniqueSuffix = this.generateUniqueSuffix()
+      candidate = `${truncatedName}-${uniqueSuffix}`
+    } while (this.allocatedNames.has(candidate))
+
+    this.allocatedNames.add(candidate)
+    return candidate
   }
 
   private generateUniqueSuffix(): string {
