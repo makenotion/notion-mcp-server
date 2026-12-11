@@ -168,7 +168,6 @@ export class MCPProxy {
       Object.entries(this.tools).forEach(([toolName, def]) => {
         def.methods.forEach(method => {
           const toolNameWithMethod = `${toolName}-${method.name}`;
-          const truncatedToolName = this.truncateToolName(toolNameWithMethod);
 
           // Look up the HTTP method to determine annotations
           const operation = this.openApiLookup[toolNameWithMethod];
@@ -176,7 +175,7 @@ export class MCPProxy {
           const isReadOnly = httpMethod === 'get';
 
           tools.push({
-            name: truncatedToolName,
+            name: toolNameWithMethod,
             description: method.description,
             inputSchema: method.inputSchema as Tool['inputSchema'],
             annotations: {
