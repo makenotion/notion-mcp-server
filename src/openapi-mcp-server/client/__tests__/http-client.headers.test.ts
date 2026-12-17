@@ -2,7 +2,8 @@ import { describe, it, expect, afterEach } from 'vitest'
 import express, { type Express } from 'express'
 import type { Server } from 'http'
 import type { OpenAPIV3 } from 'openapi-types'
-import { HttpClient } from '../http-client'
+import { HttpClient, USER_AGENT } from '../http-client'
+import { version } from '../../../../package.json'
 import { startTestServer, stopTestServer } from './test-server'
 
 /**
@@ -22,7 +23,11 @@ describe('HttpClient server-managed header parameters', () => {
     const app = express()
     app.use(express.json())
     app.get('/v1/legacy', (req, res) => {
-      res.json({ version: req.headers['notion-version'] ?? null })
+      res.json({
+        version: req.headers['notion-version'] ?? null,
+        userAgent: req.headers['user-agent'] ?? null,
+        clientName: req.headers['x-notion-mcp-client-name'] ?? null,
+      })
     })
     app.get('/v1/markdown', (req, res) => {
       res.json({ version: req.headers['notion-version'] ?? null })
@@ -92,5 +97,31 @@ describe('HttpClient server-managed header parameters', () => {
 
     const legacy = await client.executeOperation(s.paths!['/v1/legacy']!.get as any)
     expect(legacy.data.version).toBe('2022-06-28')
+  })
+
+  it('sends a User-Agent with the server version', async () => {
+    let baseUrl: string
+    ;({ server, baseUrl } = await startTestServer(echoApp()))
+    const s = spec(baseUrl)
+    const client = new HttpClient({ baseUrl }, s)
+
+    const legacy = await client.executeOperation(s.paths!['/v1/legacy']!.get as any)
+    expect(USER_AGENT).toBe(`notion-mcp-server/${version}`)
+    expect(legacy.data.userAgent).toBe(USER_AGENT)
+  })
+
+  it('sends per-call extra headers', async () => {
+    let baseUrl: string
+    ;({ server, baseUrl } = await startTestServer(echoApp()))
+    const s = spec(baseUrl)
+    const client = new HttpClient({ baseUrl }, s)
+
+    const withHeaders = await client.executeOperation(s.paths!['/v1/legacy']!.get as any, {}, {
+      'X-Notion-Mcp-Client-Name': 'Cursor',
+    })
+    const withoutHeaders = await client.executeOperation(s.paths!['/v1/legacy']!.get as any)
+
+    expect(withHeaders.data.clientName).toBe('Cursor')
+    expect(withoutHeaders.data.clientName).toBeNull()
   })
 })

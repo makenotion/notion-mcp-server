@@ -3,6 +3,7 @@ import { CallToolRequestSchema, JSONRPCResponse, ListToolsRequestSchema, Tool } 
 import { JSONSchema7 as IJsonSchema } from 'json-schema'
 import { OpenAPIToMCPConverter } from '../openapi/parser'
 import { HttpClient, HttpClientError } from '../client/http-client'
+import { buildClientInfoHeaders } from './client-info-headers'
 import { OpenAPIV3 } from 'openapi-types'
 import { Transport } from '@modelcontextprotocol/sdk/shared/transport.js'
 
@@ -208,7 +209,11 @@ export class MCPProxy {
 
       try {
         // Execute the operation
-        const response = await this.httpClient.executeOperation(operation, deserializedParams)
+        const response = await this.httpClient.executeOperation(
+          operation,
+          deserializedParams,
+          buildClientInfoHeaders(this.server.getClientVersion()),
+        )
 
         // Convert response to MCP format
         return {
