@@ -149,7 +149,7 @@ describe('OpenAPIToMCPConverter', () => {
       })
     })
 
-    it('truncates tool names exceeding 64 characters', () => {
+    it('truncates tool names exceeding 60 characters to fit within 64-char limit with prefix', () => {
       const longOperationId = 'a'.repeat(65)
       const specWithLongName: OpenAPIV3.Document = {
         openapi: '3.0.0',
@@ -195,11 +195,52 @@ describe('OpenAPIToMCPConverter', () => {
       }
 
       const converter = new OpenAPIToMCPConverter(specWithLongName)
-      const { tools } = converter.convertToMCPTools()
+      const { tools, openApiLookup } = converter.convertToMCPTools()
 
-      const longNameMethod = tools.API.methods.find(m => m.name.startsWith('a'.repeat(59)))
+      const longNameMethod = tools.API.methods.find(m => m.name.startsWith('a'.repeat(55)))
       expect(longNameMethod).toBeDefined()
-      expect(longNameMethod!.name.length).toBeLessThanOrEqual(64)
+      expect(longNameMethod!.name.length).toBeLessThanOrEqual(60)
+      expect(`API-${longNameMethod!.name}`.length).toBeLessThanOrEqual(64)
+      expect(openApiLookup[`API-${longNameMethod!.name}`]).toBeDefined()
+    })
+
+    it('avoids collisions when an operation has an ID matching a generated suffix pattern', () => {
+      // Base prefix of 55 characters
+      const basePrefix = 'c'.repeat(55)
+      // An operation with explicit name matching the first suffix pattern: basePrefix + '-0001' (length 60)
+      const existingSuffixedOpId = `${basePrefix}-0001`
+      // A long operation that would truncate to basePrefix and try -0001 first
+      const longOpId = `${basePrefix}_overflow_long_operation_id`
+
+      const spec: OpenAPIV3.Document = {
+        openapi: '3.0.0',
+        servers: [{ url: 'http://localhost:3000' }],
+        info: { title: 'Test API', version: '1.0.0' },
+        paths: {
+          '/op1': {
+            get: {
+              operationId: existingSuffixedOpId,
+              responses: { '200': { description: 'Success 1' } },
+            },
+          },
+          '/op2': {
+            get: {
+              operationId: longOpId,
+              responses: { '200': { description: 'Success 2' } },
+            },
+          },
+        },
+      }
+
+      const converter = new OpenAPIToMCPConverter(spec)
+      const { tools, openApiLookup } = converter.convertToMCPTools()
+
+      expect(tools.API.methods).toHaveLength(2)
+      const methodNames = tools.API.methods.map(m => m.name)
+      expect(methodNames).toContain(`${basePrefix}-0001`)
+      expect(methodNames).toContain(`${basePrefix}-0002`)
+      expect(openApiLookup[`API-${basePrefix}-0001`]).toBeDefined()
+      expect(openApiLookup[`API-${basePrefix}-0002`]).toBeDefined()
     })
   })
 
