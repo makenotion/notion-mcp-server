@@ -322,6 +322,8 @@ Using OPENAPI_MCP_HEADERS (for advanced use cases):
 }
 ```
 
+> **Security note (team/production setups):** Consider pinning the package version (`@notionhq/notion-mcp-server@2.6.2`) instead of running unpinned `npx`, and avoid storing plaintext Notion tokens directly in committed or shared `mcp.json` files (prefer environment variables injected at runtime or a secret manager).
+
 Don't forget to replace `ntn_****` with your integration secret. Find it from your integration configuration tab:
 
 ![Copying your Integration token from the Configuration tab in the developer portal](https://github.com/user-attachments/assets/67b44536-5333-49fa-809c-59581bf5370a)
