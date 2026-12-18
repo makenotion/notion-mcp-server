@@ -2,7 +2,7 @@ import { Server } from '@modelcontextprotocol/sdk/server/index.js'
 import { CallToolRequestSchema, JSONRPCResponse, ListToolsRequestSchema, Tool } from '@modelcontextprotocol/sdk/types.js'
 import { JSONSchema7 as IJsonSchema } from 'json-schema'
 import { OpenAPIToMCPConverter } from '../openapi/parser'
-import { HttpClient, HttpClientError } from '../client/http-client'
+import { HttpClient, HttpClientError, HttpClientTimeoutError } from '../client/http-client'
 import { OpenAPIV3 } from 'openapi-types'
 import { Transport } from '@modelcontextprotocol/sdk/shared/transport.js'
 
@@ -221,6 +221,17 @@ export class MCPProxy {
         }
       } catch (error) {
         console.error('Error in tool call', error instanceof Error ? error.message : 'Unknown error')
+        if (error instanceof HttpClientTimeoutError) {
+          return {
+            content: [
+              {
+                type: 'text',
+                text: JSON.stringify({ status: 'error', code: 'request_timeout', message: error.message }),
+              },
+            ],
+            isError: true,
+          }
+        }
         if (error instanceof HttpClientError) {
           console.error('HttpClientError encountered, returning structured error', { status: error.status })
           const data = error.data?.response?.data ?? error.data ?? {}

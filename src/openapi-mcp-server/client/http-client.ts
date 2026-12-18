@@ -4,9 +4,18 @@ import type { AxiosInstance } from 'axios'
 import { Headers } from './polyfill-headers'
 import { isFileUploadParameter } from '../openapi/file-upload'
 
+/**
+ * Upper bound on a whole Notion API request, response body included. Without
+ * it, a request to an API (or proxy) that accepts the connection and never
+ * finishes answering leaves the tool call pending forever.
+ */
+export const DEFAULT_REQUEST_TIMEOUT_MS = 60_000
+
 export type HttpClientConfig = {
   baseUrl: string
   headers?: Record<string, string>
+  /** Milliseconds before a request is aborted (default DEFAULT_REQUEST_TIMEOUT_MS). */
+  timeoutMs?: number
 }
 
 export type HttpClientResponse<T = any> = {
@@ -24,6 +33,13 @@ export class HttpClientError extends Error {
   ) {
     super(`${status} ${message}`)
     this.name = 'HttpClientError'
+  }
+}
+
+export class HttpClientTimeoutError extends Error {
+  constructor(public timeoutMs: number) {
+    super(`Notion API request timed out after ${timeoutMs / 1000}s`)
+    this.name = 'HttpClientTimeoutError'
   }
 }
 
@@ -151,6 +167,11 @@ export class HttpClient {
       throw new Error(`Operation ${operationId} not found`)
     }
 
+    const timeoutMs = this.config.timeoutMs ?? DEFAULT_REQUEST_TIMEOUT_MS
+    // An AbortSignal bounds the whole request; axios' own `timeout` is a socket
+    // idle timeout and does not fire while a response body trickles in.
+    const signal = AbortSignal.timeout(timeoutMs)
+
     try {
       const hasBody = Object.keys(bodyParams).length > 0
       const headers = { ...(hasBody ? { 'Content-Type': 'application/json' } : { 'Content-Type': null }) }
@@ -159,6 +180,7 @@ export class HttpClient {
           ...this.buildDefaultHeaders(operation),
           ...headers,
         },
+        signal,
       }
 
       // first argument is url parameters, second is body parameters
@@ -176,6 +198,9 @@ export class HttpClient {
         headers: responseHeaders,
       }
     } catch (error: any) {
+      if (signal.aborted) {
+        throw new HttpClientTimeoutError(timeoutMs)
+      }
       if (error.response) {
         // Only log errors in non-test environments to keep test output clean
         if (process.env.NODE_ENV !== 'test') {
