@@ -216,65 +216,7 @@ For more information, see the [Copilot CLI documentation](https://docs.github.co
 
 ##### Using Docker
 
-There are two options for running the MCP server with Docker:
-
-###### Option 1: Using the official Docker Hub image
-
-Add the following to your `.cursor/mcp.json` or `claude_desktop_config.json`
-
-Using NOTION_TOKEN (recommended):
-
-```json
-{
-  "mcpServers": {
-    "notionApi": {
-      "command": "docker",
-      "args": [
-        "run",
-        "--rm",
-        "-i",
-        "-e", "NOTION_TOKEN",
-        "mcp/notion"
-      ],
-      "env": {
-        "NOTION_TOKEN": "ntn_****"
-      }
-    }
-  }
-}
-```
-
-Using OPENAPI_MCP_HEADERS (for advanced use cases):
-
-```json
-{
-  "mcpServers": {
-    "notionApi": {
-      "command": "docker",
-      "args": [
-        "run",
-        "--rm",
-        "-i",
-        "-e", "OPENAPI_MCP_HEADERS",
-        "mcp/notion"
-      ],
-      "env": {
-        "OPENAPI_MCP_HEADERS": "{\"Authorization\":\"Bearer ntn_****\",\"Notion-Version\":\"2025-09-03\"}"
-      }
-    }
-  }
-}
-```
-
-This approach:
-
-- Uses the official Docker Hub image
-- Properly handles JSON escaping via environment variables
-- Provides a more reliable configuration method
-
-###### Option 2: Building the Docker image locally
-
-You can also build and run the Docker image locally. First, build the Docker image:
+We don't publish a Docker image. The `mcp/notion` image on Docker Hub is outdated (v2.4.1) and no longer updated, so build the image locally from this repository instead:
 
 ```bash
 docker compose build
