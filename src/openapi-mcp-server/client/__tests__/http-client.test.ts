@@ -87,7 +87,7 @@ describe('HttpClient', () => {
     const response = await client.executeOperation(getPetOperation, { petId: 1 })
 
     // Note GET requests should have a null Content-Type header!
-    expect(mockApi.getPet).toHaveBeenCalledWith({ petId: 1 }, undefined, { headers: { 'Content-Type': null } })
+    expect(mockApi.getPet).toHaveBeenCalledWith({ petId: 1 }, undefined, { headers: { 'Content-Type': null }, signal: expect.any(AbortSignal) })
     expect(response.data).toEqual(mockResponse.data)
     expect(response.status).toBe(200)
     expect(response.headers).toBeInstanceOf(Headers)
@@ -299,7 +299,7 @@ describe('HttpClient', () => {
 
     await client.executeOperation(postOperation, { foo: 'bar' })
 
-    expect(mockApi.testOperation).toHaveBeenCalledWith({}, { foo: 'bar' }, { headers: { 'Content-Type': 'application/json' } })
+    expect(mockApi.testOperation).toHaveBeenCalledWith({}, { foo: 'bar' }, { headers: { 'Content-Type': 'application/json' }, signal: expect.any(AbortSignal) })
   })
 
   it('should handle query, path, and body parameters correctly', async () => {
@@ -394,7 +394,7 @@ describe('HttpClient', () => {
         title: 'Test Post',
         content: 'Test Content',
       },
-      { headers: { 'Content-Type': 'application/json' } },
+      { headers: { 'Content-Type': 'application/json' }, signal: expect.any(AbortSignal) },
     )
   })
 
@@ -525,7 +525,7 @@ describe('HttpClient', () => {
       {
         bodyParam: 'body1',
       },
-      { headers: { 'Content-Type': 'application/json' } },
+      { headers: { 'Content-Type': 'application/json' }, signal: expect.any(AbortSignal) },
     )
 
     // Additional check to ensure headers are correctly processed

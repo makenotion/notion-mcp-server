@@ -1,6 +1,6 @@
 import { MCPProxy } from '../proxy'
 import { OpenAPIV3 } from 'openapi-types'
-import { HttpClient } from '../../client/http-client'
+import { HttpClient, HttpClientTimeoutError } from '../../client/http-client'
 import type { Transport } from '@modelcontextprotocol/sdk/shared/transport.js'
 import { describe, expect, it, beforeEach, afterEach, vi } from 'vitest'
 
@@ -114,6 +114,35 @@ describe('MCPProxy', () => {
             text: JSON.stringify({ message: 'success' }),
           },
         ],
+      })
+    })
+
+    it('should return a timed-out API call as a tool error', async () => {
+      // `http-client` is auto-mocked, so the constructor body never runs —
+      // set the message the handler reads.
+      const timeout = new HttpClientTimeoutError(60_000)
+      Object.assign(timeout, { message: 'Notion API request timed out after 60s' })
+      ;(HttpClient.prototype.executeOperation as ReturnType<typeof vi.fn>).mockRejectedValue(timeout)
+      ;(proxy as any).openApiLookup = {
+        'API-getTest': {
+          operationId: 'getTest',
+          responses: { '200': { description: 'Success' } },
+          method: 'get',
+          path: '/test',
+        },
+      }
+
+      const server = (proxy as any).server
+      const handlers = server.setRequestHandler.mock.calls.flatMap((x: unknown[]) => x).filter((x: unknown) => typeof x === 'function')
+      const callToolHandler = handlers[1]
+
+      const result = await callToolHandler({ params: { name: 'API-getTest', arguments: {} } })
+
+      expect(result.isError).toBe(true)
+      expect(JSON.parse(result.content[0].text)).toEqual({
+        status: 'error',
+        code: 'request_timeout',
+        message: 'Notion API request timed out after 60s',
       })
     })
 
