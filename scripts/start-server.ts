@@ -40,7 +40,6 @@ export async function startServer(args: string[] = process.argv) {
   } else if (transport === 'http') {
     // Use Streamable HTTP transport
     const app = express()
-    app.use(express.json())
 
     // Generate or use provided auth token (from CLI arg or env var) only if auth is enabled
     let authToken: string | undefined
@@ -105,6 +104,11 @@ export async function startServer(args: string[] = process.argv) {
         console.warn(warning)
       }
     }
+
+    // Parse JSON after the auth check so that rejected requests are not buffered.
+    // Express defaults to 100kb, but Notion accepts payloads up to 500KB, which can
+    // grow further when JSON-escaped. 4mb matches the MCP SDK's own SSE transport.
+    app.use('/mcp', express.json({ limit: '4mb' }))
 
     // Per-request Notion token passthrough lets one deployment serve multiple
     // Notion integrations: each connection brings its own token via a header
