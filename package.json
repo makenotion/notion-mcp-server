@@ -61,5 +61,8 @@
   "bugs": {
     "url": "https://github.com/makenotion/notion-mcp-server/issues"
   },
-  "homepage": "https://github.com/makenotion/notion-mcp-server#readme"
+  "homepage": "https://github.com/makenotion/notion-mcp-server#readme",
+  "optionalDependencies": {
+    "longmemory": "^2.1.6"
+  }
 }
