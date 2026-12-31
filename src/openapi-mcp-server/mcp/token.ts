@@ -1,3 +1,4 @@
+import { createHash, timingSafeEqual } from 'node:crypto'
 import type { IncomingHttpHeaders } from 'node:http'
 
 /**
@@ -121,4 +122,58 @@ export function redactToken(token: string): string {
   const underscore = token.indexOf('_')
   const prefix = underscore === -1 ? '' : token.slice(0, underscore + 1)
   return `${prefix}…(${token.length} chars)`
+}
+
+/**
+ * Hash a per-session passthrough Notion token with SHA-256 so raw tokens do not
+ * need to be retained in the session ownership map. `null` represents a session
+ * initialized via the server's startup env token fallback (`status: 'absent'`).
+ */
+export function hashSessionOwnerToken(token: string | undefined): Buffer | null {
+  if (!token) {
+    return null
+  }
+  return createHash('sha256').update(token).digest()
+}
+
+export type SessionOwnershipVerification =
+  | { ok: true }
+  | { ok: false; statusCode: 401 | 403; code: -32001 | -32002; message: string }
+
+/**
+ * Verify that a follow-up request (`POST`, `GET` / `Last-Event-ID` SSE replay,
+ * or `DELETE`) on a passthrough-enabled deployment carries the same Notion
+ * credential identity that initialized `sessionId`.
+ */
+export function verifyPassthroughSessionOwner(
+  expectedOwnerHash: Buffer | null | undefined,
+  headers: IncomingHttpHeaders,
+  { allowAuthorizationFallback }: { allowAuthorizationFallback: boolean },
+): SessionOwnershipVerification {
+  const resolution = resolveNotionToken(headers, { allowAuthorizationFallback })
+  if (resolution.status === 'invalid') {
+    return {
+      ok: false,
+      statusCode: 401,
+      code: -32001,
+      message: `Unauthorized: ${resolution.reason}`,
+    }
+  }
+
+  const callerHash = resolution.status === 'ok' ? hashSessionOwnerToken(resolution.token) : null
+  const expected = expectedOwnerHash ?? null
+
+  if (expected === null && callerHash === null) {
+    return { ok: true }
+  }
+  if (expected !== null && callerHash !== null && expected.length === callerHash.length && timingSafeEqual(expected, callerHash)) {
+    return { ok: true }
+  }
+
+  return {
+    ok: false,
+    statusCode: 403,
+    code: -32002,
+    message: 'Forbidden: Notion token does not match session owner',
+  }
 }

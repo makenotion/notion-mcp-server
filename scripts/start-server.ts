@@ -2,6 +2,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'url'
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js'
+import { MemorySessionEventStore } from 'mcp-session-map'
 import { isInitializeRequest } from '@modelcontextprotocol/sdk/types.js'
 import { randomUUID, randomBytes } from 'node:crypto'
 import fs from 'node:fs'
@@ -10,10 +11,12 @@ import express from 'express'
 
 import { initProxy, ValidationError } from '../src/init-server'
 import {
+  hashSessionOwnerToken,
   NOTION_TOKEN_HEADER,
   notionHeadersForToken,
   redactToken,
   resolveNotionToken,
+  verifyPassthroughSessionOwner,
 } from '../src/openapi-mcp-server/mcp/token'
 import {
   getDnsRebindingProtectionOptions,
@@ -112,9 +115,32 @@ export async function startServer(args: string[] = process.argv) {
     const enableTokenPassthrough = options.enableTokenPassthrough
     const hasEnvNotionToken = Boolean(process.env.NOTION_TOKEN || process.env.OPENAPI_MCP_HEADERS)
 
-    // Map to store transports by session ID
+    // Map to store transports and passthrough credential bindings by session ID
     const transports: { [sessionId: string]: StreamableHTTPServerTransport } = {}
+    const sessionOwnerHashes: { [sessionId: string]: Buffer | null } = {}
     const dnsRebindingProtectionOptions = getDnsRebindingProtectionOptions(options)
+
+    const requireMatchingSessionOwner = (
+      req: express.Request,
+      res: express.Response,
+      sid: string,
+    ): boolean => {
+      if (!enableTokenPassthrough) {
+        return true
+      }
+      const check = verifyPassthroughSessionOwner(sessionOwnerHashes[sid], req.headers, {
+        allowAuthorizationFallback: options.unsafeDisableAuth,
+      })
+      if (!check.ok) {
+        res.status(check.statusCode).json({
+          jsonrpc: '2.0',
+          error: { code: check.code, message: check.message },
+          id: null,
+        })
+        return false
+      }
+      return true
+    }
 
     // Handle POST requests for client-to-server communication
     app.post('/mcp', async (req, res) => {
@@ -124,6 +150,9 @@ export async function startServer(args: string[] = process.argv) {
         let transport: StreamableHTTPServerTransport
 
         if (sessionId && transports[sessionId]) {
+          if (!requireMatchingSessionOwner(req, res, sessionId)) {
+            return
+          }
           // Reuse existing transport
           transport = transports[sessionId]
         } else if (!sessionId && isInitializeRequest(req.body)) {
@@ -131,6 +160,7 @@ export async function startServer(args: string[] = process.argv) {
           // When passthrough is off we leave this undefined so the proxy uses the
           // startup env token (the original, single-integration behavior).
           let perRequestHeaders: Record<string, string> | undefined
+          let initialOwnerHash: Buffer | null = null
           if (enableTokenPassthrough) {
             const resolution = resolveNotionToken(req.headers, {
               // Only mine the Authorization header for a Notion token when it
@@ -147,6 +177,7 @@ export async function startServer(args: string[] = process.argv) {
             }
             if (resolution.status === 'ok') {
               perRequestHeaders = notionHeadersForToken(resolution.token)
+              initialOwnerHash = hashSessionOwnerToken(resolution.token)
               console.log(`Initializing session with per-request Notion token ${redactToken(resolution.token)}`)
             } else if (!hasEnvNotionToken) {
               // Passthrough is on, no token was supplied, and there is no env
@@ -163,20 +194,25 @@ export async function startServer(args: string[] = process.argv) {
             }
           }
 
-          // New initialization request
+          // New initialization request with per-session Last-Event-ID SSE replay support
           transport = new StreamableHTTPServerTransport({
             sessionIdGenerator: () => randomUUID(),
-            onsessioninitialized: (sessionId) => {
-              // Store the transport by session ID
-              transports[sessionId] = transport
+            eventStore: new MemorySessionEventStore(),
+            onsessioninitialized: (initializedSessionId) => {
+              // Store the transport and initiating passthrough credential binding by session ID
+              transports[initializedSessionId] = transport
+              if (enableTokenPassthrough) {
+                sessionOwnerHashes[initializedSessionId] = initialOwnerHash
+              }
             },
             ...(dnsRebindingProtectionOptions ?? {}),
           })
 
-          // Clean up transport when closed
+          // Clean up transport and credential binding when closed
           transport.onclose = () => {
             if (transport.sessionId) {
               delete transports[transport.sessionId]
+              delete sessionOwnerHashes[transport.sessionId]
             }
           }
 
@@ -219,7 +255,10 @@ export async function startServer(args: string[] = process.argv) {
         res.status(400).send('Invalid or missing session ID')
         return
       }
-      
+      if (!requireMatchingSessionOwner(req, res, sessionId)) {
+        return
+      }
+
       const transport = transports[sessionId]
       await transport.handleRequest(req, res)
     })
@@ -231,7 +270,10 @@ export async function startServer(args: string[] = process.argv) {
         res.status(400).send('Invalid or missing session ID')
         return
       }
-      
+      if (!requireMatchingSessionOwner(req, res, sessionId)) {
+        return
+      }
+
       const transport = transports[sessionId]
       await transport.handleRequest(req, res)
     })
